@@ -1590,20 +1590,31 @@ $('trkSeg').onclick=e=>{
   renderLen();if(len.view==='length')scanLengths();
 };
 $('lenMore').onclick=()=>{len.want+=1000;scanLengths()};
+// one key per real album: ignores "(Deluxe Edition)", "[Remastered]", "- 2011 Remaster" and featured-artist credits
+const albParts=(ar,al)=>{
+  const a=String(ar||'').split(/\s+(?:feat\.?|ft\.?|featuring)\s+|\s*,\s*|\s+&\s+/i)[0];
+  let b=String(al||'').replace(/[\(\[][^\)\]]*[\)\]]/g,' ').replace(/\s[-\u2013\u2014:]\s.*(remaster|deluxe|edition|version|expanded|anniversary|bonus|mono|stereo|reissue).*$/i,' ').replace(/\b(deluxe|expanded|remastered|remaster|anniversary|special|collector'?s?)\s+(edition|version)\b/ig,' ');
+  const sq=x=>norm(x).normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^\p{L}\p{N}]+/gu,''),nb=sq(b);
+  return{a:sq(a).replace(/^the(?=.{3})/,''),b:nb||sq(al)};
+};
+const albKey=(ar,al)=>{const p=albParts(ar,al);return p.a+'|'+p.b};
+// same album when the title matches and the artist matches ignoring case, punctuation and a leading "The"
+const sameArtist=(x,y)=>x===y;
 let galKey='',galRun=0;
 async function loadGallery(first){
   const box=$('galScroll'),arr=x=>x==null?[]:Array.isArray(x)?x:[x],key=USER,run=++galRun;
   let items=arr(first),pg=1;
   const distinct=list=>{
-    const seen=new Map();
+    const out=[],byAlb=new Map();
     list.forEach(t=>{
       const al=(t.album&&t.album['#text']||'').trim(),ar=t.artist&&t.artist['#text'];
       if(!al||!ar)return;
-      const k=norm(ar)+'|'+norm(al);
-      if(!seen.has(k))seen.set(k,{album:al,artist:ar,img:bestImg(t.image,[2,3,1,0]),now:!!(t['@attr']&&t['@attr'].nowplaying),uts:t.date?+t.date.uts:0});
-      else if(!seen.get(k).img)seen.get(k).img=bestImg(t.image,[2,3,1,0]);
+      const p=albParts(ar,al),g=byAlb.get(p.b)||[];
+      let e=g.find(x=>sameArtist(x.ak,p.a));
+      if(!e){e={album:al,artist:ar,ak:p.a,img:bestImg(t.image,[2,3,1,0]),now:!!(t['@attr']&&t['@attr'].nowplaying),uts:t.date?+t.date.uts:0};g.push(e);byAlb.set(p.b,g);out.push(e)}
+      else if(!e.img)e.img=bestImg(t.image,[2,3,1,0]);
     });
-    return[...seen.values()];
+    return out;
   };
   let cands=distinct(items);
   try{
