@@ -378,8 +378,6 @@ body:not([data-layout=classic]) .cols .card.c .recent time{font-size:14px}
       <button id="theme" aria-label="Toggle theme">Theme</button>
       <button id="reset">Change key</button>
       <button id="csvBtn">Load spreadsheet or backup</button><input type="file" id="csvIn" accept=".xlsx,.csv,.json" hidden>
-      <button id="fmtBtn">Scan music folder (file types)</button><input type="file" id="fmtIn" webkitdirectory multiple hidden>
-      <small id="fmtStatus" class="mute" role="status"></small>
       <button id="histUpdate">Update history from Last.fm</button>
       <button id="histExport">Export history backup</button>
       <button id="setExport">Export settings</button><button id="setImport">Import settings</button><input type="file" id="setIn" accept=".json,application/json" hidden>
@@ -1027,7 +1025,6 @@ async function usualLength(){
   return v;
 }
 async function fillStats(i,t){
-  if(i==='now')lastNowT=t;
   const isNow=i==='now',el=isNow?$('nowStats'):$('pl'+i);
   if(!el)return;
   const cur=()=>isNow?trackKey(t)===seenTrackKey:currentShown[i]===t,rmx=()=>isNow?'':rmRow(i);
@@ -1059,10 +1056,9 @@ async function fillStats(i,t){
     let tg=tr.toptags&&tr.toptags.tag||[];if(!Array.isArray(tg))tg=[tg];
     const tile=(big,label,sub)=>`<div title="${esc(label+(sub?' · '+sub:''))}"><span class="big">${big}</span><small>${esc(label)}</small><small>${esc(sub||'')}</small></div>`;
     const prev=(isNow&&!t.date)?lp.list[0]:lp.list[1];
-    await fmtP;const fl=fmtLookup(t),fmtChip=fl?`<span title="${fl.from==='track'?'File type of this track in your music folder':'File type of this album in your music folder (track not matched)'}"><b>${esc(fl.label)}</b>${fl.from==='album'?' (album)':''}</span>`:'';
     let lenChip='';
     if(ms>0&&usual){const sec=ms/1000,diff=sec-usual,rel=Math.abs(diff)/usual;lenChip=rel>=.25?`<span>${fmtDur(diff)} ${diff>0?'longer':'shorter'} than your usual ${fmtDur(usual)}</span>`:`<span>Close to your usual length (${fmtDur(usual)})</span>`}
-    const playsHtml=`${lp.failed?'<p class="mute">Could not read the spreadsheet ('+esc(lp.failed)+'), showing latest scrobbles only. Click Load spreadsheet at the top of the page and choose '+XLSX_NAME+' once.</p>':''}<div class="chips">${fmtChip}${lenChip}${prev?`<span>Previous play: ${esc(fmtLF(prev))}</span>`:''}${!lp.failed&&lp.first?`<span><i class="dot" title="First play" aria-label="First play"></i>First played: ${esc(fmtLF(lp.first))}</span>`:''}${!lp.failed&&lp.topYear?`<span>Most played in ${esc(lp.topYear.years.length>1?lp.topYear.years.slice(0,-1).join(', ')+' and '+lp.topYear.years.slice(-1):lp.topYear.years[0])} (${lp.topYear.n} plays${lp.topYear.years.length>1?' each':''})</span>`:''}${isNow&&(t.date?lp.count<=1:!lp.count)&&!lp.failed?'<span><i class="dot"></i>First time you have played this track</span>':''}${lp.list.length?'':(isNow?'':'<span>No plays found'+(lp.total?' in the '+fmt(lp.total)+' scrobbles loaded from your spreadsheet':'')+'</span>')}</div>`;
+    const playsHtml=`${lp.failed?'<p class="mute">Could not read the spreadsheet ('+esc(lp.failed)+'), showing latest scrobbles only. Click Load spreadsheet at the top of the page and choose '+XLSX_NAME+' once.</p>':''}<div class="chips">${lenChip}${prev?`<span>Previous play: ${esc(fmtLF(prev))}</span>`:''}${!lp.failed&&lp.first?`<span><i class="dot" title="First play" aria-label="First play"></i>First played: ${esc(fmtLF(lp.first))}</span>`:''}${!lp.failed&&lp.topYear?`<span>Most played in ${esc(lp.topYear.years.length>1?lp.topYear.years.slice(0,-1).join(', ')+' and '+lp.topYear.years.slice(-1):lp.topYear.years[0])} (${lp.topYear.n} plays${lp.topYear.years.length>1?' each':''})</span>`:''}${isNow&&(t.date?lp.count<=1:!lp.count)&&!lp.failed?'<span><i class="dot"></i>First time you have played this track</span>':''}${lp.list.length?'':(isNow?'':'<span>No plays found'+(lp.total?' in the '+fmt(lp.total)+' scrobbles loaded from your spreadsheet':'')+'</span>')}</div>`;
     el.innerHTML=`${playsHtml}${tr.album&&tr.album.title&&!isNow?`<p class="mute">From <b>${esc(tr.album.title)}</b></p>`:''}
       ${tg.length?`<div class="chips">${tg.slice(0,6).map(x=>`<span>${esc(x.name)}</span>`).join('')}</div>`:''}
       <div class="obs">
@@ -1089,46 +1085,6 @@ function setOpen(i,on){
 }
 let removal=[];
 try{removal=JSON.parse(localStorage.getItem('lfm_album_removal')||'[]').filter(x=>x&&x.name&&x.album)}catch(e){removal=[]}
-// ---- file types from your music folder (names only; no file is read or uploaded) ----
-const FMT_EXT={mp3:'MP3',flac:'FLAC',m4a:'M4A',aac:'AAC',ogg:'OGG',oga:'OGG',opus:'Opus',wav:'WAV',wma:'WMA',ape:'APE',wv:'WavPack',aiff:'AIFF',aif:'AIFF',dsf:'DSD',dff:'DSD',mpc:'MPC',alac:'ALAC'};
-const sq=x=>String(x||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[\u2018\u2019]/g,"'").replace(/[^\p{L}\p{N}]+/gu,'');
-let fmtDb=null,lastNowT=null;
-const fmtP=idb('readonly',st=>st.get('fmt')).then(v=>{fmtDb=v||null}).catch(()=>{});
-function fmtBuild(files){
-  const tr={},al={},alo={};let n=0;
-  const add=(o,k,f)=>{if(!k)return;const a=o[k]||(o[k]=[]);if(!a.includes(f))a.push(f)};
-  for(const f of files){
-    const parts=(f.webkitRelativePath||f.name).split('/'),file=parts.pop(),m=/\.([a-z0-9]+)$/i.exec(file),f2=m&&FMT_EXT[m[1].toLowerCase()];
-    if(!f2)continue;n++;
-    let album=parts.pop()||'',artist=parts.pop()||'';
-    if(/^(cd|disc|disk)\s*\d+/i.test(album)){album=artist;artist=parts.pop()||''}
-    let name=file.replace(/\.[a-z0-9]+$/i,'').replace(/^\d+(\s*[-.]\s*|\s+)/,'').replace(/^\d+\s*-\s*/,'');
-    const sa=sq(artist),sl=sq(album);
-    add(tr,sa+'|'+sq(name),f2);if(artist&&name.toLowerCase().startsWith(artist.toLowerCase()+' - '))add(tr,sa+'|'+sq(name.slice(artist.length+3)),f2);
-    add(al,sa+'|'+sl,f2);add(alo,sl,f2);
-  }
-  return{t:Date.now(),n,albums:Object.keys(al).length,tr,al,alo};
-}
-function fmtLookup(t){
-  if(!fmtDb||!t)return null;
-  const a=sq(t.artist&&t.artist['#text']),tk=sq(t.name),al=sq(albumOf(t));
-  const x=fmtDb.tr[a+'|'+tk];if(x)return{label:x.join(' + '),from:'track'};
-  const y=fmtDb.al[a+'|'+al]||(al&&(fmtDb.alo[al]||null));if(y)return{label:y.join(' + '),from:'album'};
-  return null;
-}
-$('fmtBtn').onclick=()=>$('fmtIn').click();
-$('fmtIn').onchange=async e=>{
-  const files=[...e.target.files];e.target.value='';const st=$('fmtStatus');
-  if(!files.length)return;
-  st.textContent='Scanning…';
-  await new Promise(r=>setTimeout(r,30));
-  const db=fmtBuild(files);
-  if(!db.n){st.textContent='No audio files found in that folder.';return}
-  fmtDb=db;
-  try{await idb('readwrite',s2=>s2.put(db,'fmt'))}catch(er){}
-  st.textContent='Scanned '+fmt(db.n)+' audio files in '+fmt(db.albums)+' albums.';
-  if(lastNowT)fillStats('now',lastNowT).catch(()=>{});
-};
 const albumOf=t=>String(t&&t.album&&t.album['#text']||'').trim();
 const rmKey=(a,b)=>norm(a)+'|'+norm(b);
 const inRemoval=(a,b)=>removal.some(x=>rmKey(x.name,x.album)===rmKey(a,b));
