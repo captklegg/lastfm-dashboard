@@ -237,21 +237,12 @@ body[data-layout=classic] #accLookup{display:none}
 .grpTabs{margin:0 0 12px}
 .grpTabs small{opacity:.7;margin-left:3px;font-size:11px}
 .grpTabs small:empty{display:none}
-/* ---- Current obsession ---- */
-.obslink{border:0;background:none;padding:0;color:var(--teal);font-size:12px;text-decoration:underline;cursor:pointer}
-#obsForm{display:flex;gap:6px;margin-bottom:10px}#obsForm[hidden]{display:none}#obsForm input{flex:1;min-width:0;padding:4px 10px;font-size:13px}#obsForm button{padding:4px 10px;font-size:13px}
-.obstop{display:flex;gap:14px;align-items:center}
-.obscv{width:92px;height:92px;border-radius:8px;flex:none;overflow:hidden;background:linear-gradient(135deg,var(--teal),var(--ink))}
-.obscv img{width:100%;height:100%;object-fit:cover;display:block}
-.obstt{min-width:0}.obstt b{display:block;font-size:20px;line-height:1.2;overflow-wrap:anywhere}.obstt span:not(.obschip){color:var(--mute);font-size:14px;display:block}
-.obschip{display:inline-block;font-size:11px;font-weight:700;color:var(--onaccent);background:var(--teal);border-radius:999px;padding:0 8px;line-height:18px;margin-bottom:4px}
-.obsspark{display:flex;align-items:flex-end;gap:2px;height:44px;margin-top:12px;border-bottom:1px solid var(--line)}
-.obsspark i{flex:1;background:var(--tealsoft);border-radius:2px 2px 0 0;display:block;min-height:2px}.obsspark i.h{background:var(--teal)}
-.obsax{display:flex;justify-content:space-between;font-size:11px;color:var(--mute);margin-top:3px}
-#obsSeg{margin:10px 0 0}
-.obsnone{margin:0;font-size:14px}
+/* ---- Scrobbles today ---- */
+.todayrow{display:flex;align-items:baseline;gap:6px 16px;flex-wrap:wrap}
+.todayn{font:800 clamp(40px,6vw,60px)/1 'Bricolage Grotesque',Figtree,sans-serif;color:var(--teal);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.todaysub{color:var(--mute);font-size:15px}.todaysub b{color:var(--ink);font-weight:600}
 .pnote a{color:var(--teal)}
-body[data-layout=classic] #obsCard{grid-column:span 12;order:1}
+body[data-layout=classic] #todayCard{grid-column:span 12;order:1}
 /* ---- New releases ---- */
 .reltog{font-size:13px;color:var(--mute);display:flex;align-items:center;gap:6px;cursor:pointer}
 .reltog input{padding:0;width:auto}
@@ -471,12 +462,9 @@ body:not([data-layout=classic]) .cols .card.c .recent time{font-size:14px}
     </div>
     <div class="card" id="lookupCard"><h2>Artist lookup</h2><div id="lookupHost"></div></div>
     <div class="colR">
-  <div class="card" id="obsCard">
-    <div class="galhead"><h2>Current obsession</h2><button type="button" class="obslink" id="obsSet">Set manually</button></div>
-    <form id="obsForm" hidden><input id="obsIn" placeholder="Artist, or Artist - Title" autocomplete="off"><button type="submit">Set</button><button type="button" id="obsAuto">Auto</button></form>
-    <div id="obsBody"><p class="mute" style="font-size:13px;margin:0">Looking at your recent scrobbles…</p></div>
-    <div class="seg" id="obsSeg" role="group" aria-label="What to track"><button type="button" data-m="artist" aria-pressed="true">Artist</button><button type="button" data-m="album" aria-pressed="false">Album</button><button type="button" data-m="track" aria-pressed="false">Track</button></div>
-    <p class="pnote" id="obsNote"></p>
+  <div class="card" id="todayCard">
+    <div class="galhead"><h2>Scrobbles today</h2></div>
+    <div class="todayrow" id="todayBody"><span class="todayn" id="todayN">–</span><span class="todaysub" id="todaySub">Loading…</span></div>
   </div>
   <div class="card d">
     <details class="acc grp" name="side" open>
@@ -1714,7 +1702,7 @@ async function loadProfile(){
   if(last&&last.album['#text'])fillNowYear(last);
   if(last){fillNowArtistInfo(last).catch(()=>{});fillNowAlbumLeft(last).catch(()=>{});fillStats('now',last).catch(()=>{})}
 
-  recentList=done;renderRecent();try{renderObs()}catch(e){}
+  recentList=done;renderRecent();try{loadToday()}catch(e){}
   loadGallery(tracks);
   loadStreak();
 }
@@ -2118,102 +2106,26 @@ $('remBack').addEventListener('click',e=>{if(e.target===$('remBack'))remSnooze(1
 $('remLater').onclick=()=>remSnooze(REM_DAYS);
 $('remFile').onclick=()=>{remSet(REM_SNOOZE,Date.now()+864e5);remHide();$('csvIn').click()};
 $('remApi').onclick=()=>{remSet(REM_SNOOZE,Date.now()+864e5);remHide();updateHistory()};
-// ---- Current obsession (detected from recent scrobbles)
-const OBS_KEY='lfm_obs_manual',OBS_WIN=10,OBS_DAYS=30;
-const obs={mode:'artist',manual:null,rid:0};
-try{const m=JSON.parse(localStorage.getItem(OBS_KEY)||'null');if(m&&m.k){obs.manual=m;obs.mode=m.mode||'artist'}}catch(e){}
-const obsSave=()=>{try{obs.manual?localStorage.setItem(OBS_KEY,JSON.stringify(obs.manual)):localStorage.removeItem(OBS_KEY)}catch(e){}};
-async function obsPlays(){
-  const out=[],since=Date.now()/1000-365.25*86400;let end=0;
+// ---- Scrobbles today: a count plus the time of the first scrobble
+let todayRid=0;
+async function loadToday(){
+  if(!KEY||!$('todayN'))return;
+  const rid=++todayRid,from=Math.floor(new Date().setHours(0,0,0,0)/1000);
   try{
-    const idx=await loadSheet(),h=idx.src,nA=idx.nA;
-    for(let i=0;i<h.ts.length;i++){
-      const u=h.ts[i];if(u>end)end=u;if(u<since)continue;
-      const a=nA[h.ar[i]];if(!a)continue;
-      out.push({u,a,an:h.a[h.ar[i]],al:h.al[i]>=0?nz(h.l[h.al[i]]||''):'',aln:h.al[i]>=0?h.l[h.al[i]]||'':'',t:nz(h.t[h.tr[i]]),tn:h.t[h.tr[i]]});
+    const r=await api('user.getrecenttracks',{limit:1,from,extended:0});
+    const n=+((r.recenttracks['@attr']||{}).total)||0;
+    let first=0;
+    if(n>0){
+      const r2=await api('user.getrecenttracks',{limit:1,from,page:n,extended:0});
+      let t=r2.recenttracks.track||[];if(!Array.isArray(t))t=[t];
+      const o=t.find(x=>x&&x.date);first=o?+o.date.uts:0;
     }
+    if(rid!==todayRid)return;
+    $('todayN').textContent=fmt(n);
+    $('todaySub').innerHTML=n===0?'No scrobbles yet today':first?'scrobbles &middot; first at <b>'+new Date(first*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})+'</b>':'scrobbles';
   }catch(e){}
-  (recentList||[]).forEach(t=>{
-    const u=+(t.date&&t.date.uts);if(!u||u<=end)return;
-    const an=t.artist['#text'],aln=(t.album&&t.album['#text'])||'';
-    out.push({u,a:nz(an),an,al:nz(aln),aln,t:nz(t.name),tn:t.name,img:bestImg(t.image)});
-  });
-  return out;
 }
-const obsKey=(p,m)=>m==='artist'?p.a:m==='album'?(p.al?p.a+'|'+p.al:''):p.a+'|'+p.t;
-async function renderObs(){
-  const body=$('obsBody');if(!body)return;
-  document.querySelectorAll('#obsSeg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===obs.mode));
-  const rid=++obs.rid,P=await obsPlays();if(rid!==obs.rid)return;
-  const note=$('obsNote');
-  if(!P.length){body.innerHTML='<p class="mute" style="font-size:13px;margin:0">Load your spreadsheet (settings menu) to find your current obsession.</p>';note.textContent='';return}
-  const m=obs.mode,now=Date.now()/1000,today=dayNum(now),rcut=now-OBS_WIN*86400;
-  const recent=new Map(),base=new Map();let recentTot=0;
-  P.forEach(p=>{const k=obsKey(p,m);if(!k)return;if(p.u>=rcut){recent.set(k,(recent.get(k)||0)+1);recentTot++}else base.set(k,(base.get(k)||0)+1)});
-  let key=null,manual=false;
-  if(obs.manual&&obs.manual.mode===m){key=obs.manual.k;manual=true}
-  else{
-    let best=-1;
-    recent.forEach((r,k)=>{
-      const exp=(base.get(k)||0)/(365-OBS_WIN)*OBS_WIN,ex=r-exp;
-      if(r>=8&&r>=2*exp&&r/Math.max(1,recentTot)>=.06&&ex>best){best=ex;key=k}
-    });
-  }
-  if(!key){
-    body.innerHTML='<p class="obsnone"><b>No obvious obsession right now.</b><br><span class="mute">Nothing in your last '+OBS_WIN+' days stands out from your usual listening.</span></p>';
-    note.textContent='Detected from your recent scrobbles: whatever you are playing far more than usual.';return;
-  }
-  const mine=P.filter(p=>obsKey(p,m)===key).sort((a,b)=>a.u-b.u);
-  if(!mine.length){body.innerHTML='<p class="obsnone"><b>No plays found.</b><br><span class="mute">Nothing matching that in the last year of your history.</span></p>';note.textContent=manual?'You set this yourself. Choose Auto to go back to detection.':'';return}
-  const daily=new Array(OBS_DAYS).fill(0);
-  mine.forEach(p=>{const d=today-dayNum(p.u);if(d>=0&&d<OBS_DAYS)daily[OBS_DAYS-1-d]++});
-  let last=OBS_DAYS-1;while(last>0&&!daily[last])last--;
-  let start=last,gap=0;
-  for(let i=last-1;i>=0;i--){if(daily[i]){start=i;gap=0}else if(++gap>1)break}
-  const edge=start===0&&daily[0]>0,span=Math.max(1,last-start+1)+(OBS_DAYS-1-last);
-  const spanDays=Math.max(1,OBS_DAYS-start-0);
-  const cut=now-(OBS_DAYS-start)*86400;
-  const spanPlays=mine.filter(p=>dayNum(p.u)>=today-(OBS_DAYS-1-start)).length;
-  const days=OBS_DAYS-start;
-  const older=mine.filter(p=>dayNum(p.u)<today-(OBS_DAYS-1-start)).length;
-  const rate=older?(spanPlays/days)/(older/Math.max(1,365-days)):null;
-  const wk=P.filter(p=>p.u>=now-7*86400),wkMine=wk.filter(p=>obsKey(p,m)===key).length;
-  const share=wk.length?Math.round(wkMine/wk.length*100):0;
-  const first=mine[mine.length-1]||mine[0];
-  const title=m==='artist'?first.an:m==='album'?first.aln:first.tn,sub=m==='artist'?'':first.an;
-  let subline=sub;
-  if(m==='artist'){
-    const tc=new Map();mine.filter(p=>dayNum(p.u)>=today-(OBS_DAYS-1-start)).forEach(p=>tc.set(p.t,(tc.get(p.t)||[0,p.tn])).get(p.t)[0]++);
-    const top=[...tc.values()].sort((a,b)=>b[0]-a[0])[0];subline=top?'Most played: '+top[1]+' ('+top[0]+')':'';
-  }
-  const mx=Math.max(1,...daily);
-  const spark=daily.map((n,i)=>`<i class="${i>=start&&n?'h':''}" style="height:${n?Math.max(6,n/mx*100):2}%" title="${n} ${n===1?'play':'plays'}"></i>`).join('');
-  const chip=manual?'YOUR PICK':'OBSESSED · '+(edge?days+'+':days)+(days===1?' DAY':' DAYS');
-  body.innerHTML=`<div class="obstop"><div class="obscv" id="obsCv"></div><div class="obstt"><span class="obschip">${chip}</span><b>${esc(title)}</b><span>${esc(subline)}</span></div></div><div class="pper pper3"><div><b>${fmt(spanPlays)}</b><small>plays in the last ${days} ${days===1?'day':'days'}</small></div><div><b>${share}%</b><small>of everything you played this week</small></div><div><b>${rate==null?'New':!spanPlays?'–':(rate>=10?Math.round(rate):rate.toFixed(1))+'×'}</b><small>${rate==null?'to you in the last year':'your usual rate for this '+m}</small></div></div><div class="obsspark">${spark}</div><div class="obsax"><span>${OBS_DAYS} days ago</span><span>today</span></div>`;
-  note.innerHTML=(manual?'You set this yourself. ':'Detected from your recent scrobbles: whatever you are playing far more than usual. ')+`<a href="https://www.last.fm/user/${encodeURIComponent(USER)}/obsessions" target="_blank" rel="noopener">Your Last.fm obsessions</a>`;
-  // cover art
-  const cv=$('obsCv');
-  let src=(mine.slice().reverse().find(p=>p.img)||{}).img||(P.find(p=>p.img&&obsKey(p,m)===key)||{}).img||'';
-  const setImg=u=>{if(u&&rid===obs.rid&&cv.isConnected)cv.innerHTML=`<img src="${esc(u)}" alt="">`};
-  if(src)setImg(src);
-  else{
-    const ab=mine.slice().reverse().find(p=>p.aln);
-    if(ab)try{const r=await cached('alb|'+ab.an+'|'+ab.aln,()=>api('album.getinfo',{artist:ab.an,album:ab.aln,autocorrect:1}));setImg(bestImg(r&&r.album&&r.album.image))}catch(e){}
-  }
-}
-$('obsSeg').addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(!b)return;obs.mode=b.dataset.m;renderObs()});
-$('obsSet').onclick=()=>{const f=$('obsForm');f.hidden=!f.hidden;if(!f.hidden)$('obsIn').focus()};
-$('obsAuto').onclick=()=>{obs.manual=null;obsSave();$('obsForm').hidden=true;$('obsIn').value='';renderObs()};
-$('obsForm').onsubmit=async e=>{
-  e.preventDefault();
-  const v=$('obsIn').value.trim();if(!v)return;
-  const parts=v.split(/\s+[-–—]\s+/),m=obs.mode;
-  let k;
-  if(m==='artist')k=nz(v);
-  else if(parts.length>=2)k=nz(parts[0])+'|'+nz(parts.slice(1).join(' - '));
-  else{$('obsNote').textContent='For an album or track, type it as Artist - Title.';return}
-  obs.manual={mode:m,k};obsSave();$('obsForm').hidden=true;renderObs();
-};
+
 // ---- Busiest day, comebacks, genres, release years
 const fdUTC=x=>new Date(x*86400000).toLocaleDateString(undefined,{timeZone:'UTC',year:'numeric',month:'short',day:'numeric'});
 // start a card's heavy work only once it is near the viewport (then keep it fresh on refreshes)
@@ -2239,7 +2151,6 @@ function idleNext(){
 }
 function loadInsights(){
   lazy(['hmCard','patCard'],()=>{loadHeatmap();loadPatterns()});
-  lazy(['obsCard'],renderObs);
   if(rel.wanted)loadReleases();
   idleAdd(checkReminder);idleAdd(loadBusiest);idleAdd(loadComebacks);idleAdd(()=>loadBirthdays($('accBd').open));
   if($('accGen').open)idleAdd(loadGenres);if($('accYr').open)idleAdd(loadYears);
