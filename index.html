@@ -65,9 +65,9 @@ button.primary{background:var(--teal);border-color:var(--teal);color:var(--onacc
 .statrow .stat .big{font-size:clamp(24px,3vw,32px)}
 .stat .big{font-size:clamp(28px,4vw,40px);font-weight:800;color:var(--teal)}
 .stat span{color:var(--mute);font-size:14px}
-.weekline{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+.weekline{margin-top:12px;padding-top:10px;border-top:1px solid var(--line);color:var(--mute);font-size:15px}
 .weekline b{font-size:22px;font-weight:800;color:var(--teal);font-variant-numeric:tabular-nums}
-.weekline small{display:block;font-size:12px;margin-top:2px}
+.weekline small{display:block;font-size:12px;margin-top:2px;color:var(--mute)}
 .a{grid-column:span 6}.b{grid-column:span 6}.c{grid-column:span 7}.d{grid-column:span 5}
 @media (max-width:860px){.a,.b,.c,.d{grid-column:span 12}}
 ol,ul{list-style:none;margin:0;padding:0}
@@ -415,7 +415,6 @@ body:not([data-layout=classic]) .cols .card.c .recent time{font-size:14px}
     <div class="seg" id="rateSeg" role="group" aria-label="Scrobbles per day period" style="margin:10px 0 0">
       <button data-r="life" aria-pressed="true">Lifetime</button><button data-r="365" aria-pressed="false">365 days</button><button data-r="30" aria-pressed="false">30 days</button>
     </div>
-    <div class="weekline"><b id="sWeek">–</b> <span>scrobbles this week</span><small class="mute" id="sWeekNote"></small></div>
     <small class="mute" id="sBusiest" style="display:block;font-size:12px;margin-top:8px"></small></div>
   </div>
 
@@ -467,6 +466,7 @@ body:not([data-layout=classic]) .cols .card.c .recent time{font-size:14px}
   <div class="card" id="todayCard">
     <div class="galhead"><h2>Scrobbles today</h2></div>
     <div class="todayrow" id="todayBody"><span class="todayn" id="todayN">–</span><span class="todaysub" id="todaySub">Loading…</span></div>
+    <div class="weekline"><b id="sWeek">–</b> <span>scrobbles this week</span><small id="sWeekNote"></small></div>
   </div>
   <div class="card d">
     <details class="acc grp" name="side" open>
