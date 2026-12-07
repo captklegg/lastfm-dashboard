@@ -1357,9 +1357,11 @@ function renderRate(){
   $('sDayLbl').textContent='Scrobbles per day ('+(rateMode==='life'?'lifetime avg':'last '+rateMode+' days')+')';
   document.querySelectorAll('#rateSeg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.r===rateMode));
 }
-// Scrobbles this week: weeks start Friday 00:00 UK time (as Last.fm counts them)
-function ukWeekStart(){
-  const f=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',year:'numeric',month:'numeric',day:'numeric',weekday:'short',hour:'numeric',minute:'numeric',second:'numeric',hourCycle:'h23'});
+// Scrobbles this week: weeks start Friday 00:00 in the Last.fm account's time zone (Auckland unless lfm_week_tz says otherwise)
+let WEEK_TZ='Pacific/Auckland';
+try{WEEK_TZ=localStorage.getItem('lfm_week_tz')||WEEK_TZ;new Intl.DateTimeFormat('en',{timeZone:WEEK_TZ})}catch(e){WEEK_TZ='Pacific/Auckland'}
+function weekStart(){
+  const f=new Intl.DateTimeFormat('en-GB',{timeZone:WEEK_TZ,year:'numeric',month:'numeric',day:'numeric',weekday:'short',hour:'numeric',minute:'numeric',second:'numeric',hourCycle:'h23'});
   const parts=d=>Object.fromEntries(f.formatToParts(d).map(x=>[x.type,x.value]));
   const p=parts(new Date()),dow={Sun:0,Mon:1,Tue:2,Wed:3,Thu:4,Fri:5,Sat:6}[p.weekday],back=(dow-5+7)%7;
   const wall=Date.UTC(+p.year,+p.month-1,+p.day-back,0,0,0);
@@ -1370,12 +1372,12 @@ function ukWeekStart(){
 let weekRid=0;
 async function loadWeek(){
   if(!KEY||!$('sWeek'))return;
-  const rid=++weekRid,from=ukWeekStart();
+  const rid=++weekRid,from=weekStart();
   try{
     const r=await api('user.getrecenttracks',{limit:1,extended:0,from});
     if(rid!==weekRid)return;
     $('sWeek').textContent=fmt(+r.recenttracks['@attr'].total||0);
-    $('sWeekNote').textContent='since Friday 00:00 UK time ('+new Date(from*1000).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'})+' your time)';
+    $('sWeekNote').textContent='since Friday 00:00 '+WEEK_TZ.split('/').pop().replace(/_/g,' ')+' time';
   }catch(e){}
 }
 async function loadRates(days){
