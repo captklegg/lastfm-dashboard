@@ -65,6 +65,9 @@ button.primary{background:var(--teal);border-color:var(--teal);color:var(--onacc
 .statrow .stat .big{font-size:clamp(24px,3vw,32px)}
 .stat .big{font-size:clamp(28px,4vw,40px);font-weight:800;color:var(--teal)}
 .stat span{color:var(--mute);font-size:14px}
+.weekline{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+.weekline b{font-size:22px;font-weight:800;color:var(--teal);font-variant-numeric:tabular-nums}
+.weekline small{display:block;font-size:12px;margin-top:2px}
 .a{grid-column:span 6}.b{grid-column:span 6}.c{grid-column:span 7}.d{grid-column:span 5}
 @media (max-width:860px){.a,.b,.c,.d{grid-column:span 12}}
 ol,ul{list-style:none;margin:0;padding:0}
@@ -412,6 +415,7 @@ body:not([data-layout=classic]) .cols .card.c .recent time{font-size:14px}
     <div class="seg" id="rateSeg" role="group" aria-label="Scrobbles per day period" style="margin:10px 0 0">
       <button data-r="life" aria-pressed="true">Lifetime</button><button data-r="365" aria-pressed="false">365 days</button><button data-r="30" aria-pressed="false">30 days</button>
     </div>
+    <div class="weekline"><b id="sWeek">–</b> <span>scrobbles this week</span><small class="mute" id="sWeekNote"></small></div>
     <small class="mute" id="sBusiest" style="display:block;font-size:12px;margin-top:8px"></small></div>
   </div>
 
@@ -1353,6 +1357,27 @@ function renderRate(){
   $('sDayLbl').textContent='Scrobbles per day ('+(rateMode==='life'?'lifetime avg':'last '+rateMode+' days')+')';
   document.querySelectorAll('#rateSeg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.r===rateMode));
 }
+// Scrobbles this week: weeks start Friday 00:00 UK time (as Last.fm counts them)
+function ukWeekStart(){
+  const f=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',year:'numeric',month:'numeric',day:'numeric',weekday:'short',hour:'numeric',minute:'numeric',second:'numeric',hourCycle:'h23'});
+  const parts=d=>Object.fromEntries(f.formatToParts(d).map(x=>[x.type,x.value]));
+  const p=parts(new Date()),dow={Sun:0,Mon:1,Tue:2,Wed:3,Thu:4,Fri:5,Sat:6}[p.weekday],back=(dow-5+7)%7;
+  const wall=Date.UTC(+p.year,+p.month-1,+p.day-back,0,0,0);
+  let t=wall;
+  for(let i=0;i<2;i++){const q=parts(new Date(t));t-=Date.UTC(+q.year,+q.month-1,+q.day,+q.hour,+q.minute,+q.second)-wall}
+  return Math.floor(t/1000);
+}
+let weekRid=0;
+async function loadWeek(){
+  if(!KEY||!$('sWeek'))return;
+  const rid=++weekRid,from=ukWeekStart();
+  try{
+    const r=await api('user.getrecenttracks',{limit:1,extended:0,from});
+    if(rid!==weekRid)return;
+    $('sWeek').textContent=fmt(+r.recenttracks['@attr'].total||0);
+    $('sWeekNote').textContent='since Friday 00:00 UK time ('+new Date(from*1000).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'})+' your time)';
+  }catch(e){}
+}
 async function loadRates(days){
   const key=USER;
   if(rateCache&&rateCache.user===key&&Date.now()-rateCache.at<600000){rates.y=rateCache.y;rates.m=rateCache.m;renderRate();return}
@@ -1669,7 +1694,7 @@ async function loadProfile(){
   if(last&&last.album['#text'])fillNowYear(last);
   if(last){fillNowArtistInfo(last).catch(()=>{});fillNowAlbumLeft(last).catch(()=>{});fillStats('now',last).catch(()=>{})}
 
-  recentList=done;renderRecent();try{loadToday()}catch(e){}
+  recentList=done;renderRecent();try{loadToday()}catch(e){}try{loadWeek()}catch(e){}
   loadGallery(tracks);
   loadStreak();
 }
