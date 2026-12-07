@@ -1985,7 +1985,7 @@ $('patCard').addEventListener('change',e=>{
   pat.focusIn=true;renderPat();
 });
 // ---- New releases from your artists (MusicBrainz)
-const REL_KEY='lfm_releases',REL_ARTISTS=60,REL_BAD=/^(Compilation|DJ-mix|Remix|Spokenword|Interview|Audiobook|Audio drama)$/;
+const REL_KEY='lfm_releases',REL_TTL=7*864e5,REL_ARTISTS=60,REL_BAD=/^(Compilation|DJ-mix|Remix|Spokenword|Interview|Audiobook|Audio drama)$/;
 let relCache={};try{relCache=JSON.parse(localStorage.getItem(REL_KEY)||'{}')||{}}catch(e){}
 const relSave=()=>{try{localStorage.setItem(REL_KEY,JSON.stringify(relCache))}catch(e){}};
 const rel={tab:'30',all:[],run:0,started:false,checked:0,total:0,artists:0,done:false};
@@ -1993,7 +1993,7 @@ const isoDay=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+S
 const isoAgo=n=>{const d=new Date();d.setDate(d.getDate()-n);return isoDay(d)};
 async function relFetch(name,from,to){
   const k=norm(name),c=relCache[k];
-  if(c&&c.from<=from&&Date.now()-c.at<86400000)return c.list;
+  if(c&&c.from<=from&&Date.now()-c.at<REL_TTL)return c.list;
   const q='artist:'+mbQ(name)+' AND firstreleasedate:['+from+' TO '+to+']';
   const j=await mbFetch('https://musicbrainz.org/ws/2/release-group/?fmt=json&limit=50&query='+encodeURIComponent(q),1);
   const list=[];
@@ -2027,10 +2027,13 @@ async function loadReleases(){
         list.forEach(r=>{if(seen.has(r.id))return;seen.add(r.id);rel.all.push({...r,artist:a.name,plays:a.n})});
       }catch(e){}
       rel.checked++;bgt.set('New releases '+rel.checked+'/'+arts.length);
+      if(rel.checked%10===0)relSave();
       if(rel.checked%3===0)renderReleases();
     }
   }finally{bgt.done()}
-  relSave();rel.done=true;renderReleases();
+  relSave();rel.done=true;
+  const ats=arts.map(a=>(relCache[norm(a.name)]||{}).at).filter(Boolean);rel.updated=ats.length?Math.min(...ats):0;
+  renderReleases();
 }
 function relLinks(r){
   const q=encodeURIComponent(r.artist+' '+r.t),L=(u,n)=>`<a href="${u}" target="_blank" rel="noopener">${n}</a>`;
@@ -2049,7 +2052,7 @@ function renderReleases(){
   let l=rel.all.filter(r=>(!alb||r.ty==='Album')&&(rel.tab==='up'?r.d>today:r.d<=today&&r.d>=(rel.tab==='30'?d30:d90)));
   l.sort((a,b)=>rel.tab==='up'?a.d.localeCompare(b.d):b.d.localeCompare(a.d));
   const arts=new Set(l.map(r=>r.artist)).size;
-  note.textContent=(rel.done?'':'Checking artists… '+rel.checked+' of '+rel.total+' · ')+(l.length?l.length+(l.length===1?' release':' releases')+' from '+arts+(arts===1?' artist':' artists')+' you have played':(rel.done?'Nothing found for this period.':'Nothing yet…'));
+  note.textContent=(rel.done?'':'Checking artists… '+rel.checked+' of '+rel.total+' · ')+(l.length?l.length+(l.length===1?' release':' releases')+' from '+arts+(arts===1?' artist':' artists')+' you have played':(rel.done?'Nothing found for this period.':'Nothing yet…'))+(rel.done&&rel.updated?' · updated '+new Date(rel.updated).toLocaleDateString([],{weekday:'short',month:'short',day:'numeric'})+', refreshes weekly':'');
   const cy=new Date().getFullYear(),fd=d=>{const [y,m,dd]=d.split('-');return MONTHS[+m-1]+' '+(+dd)+(+y!==cy?', '+y:'')};
   const hue=s=>{let x=0;for(const c of s)x=(x*31+c.charCodeAt(0))%360;return x};
   ul.innerHTML=l.slice(0,30).map(r=>`<li><a class="relcv" href="https://musicbrainz.org/release-group/${r.id}" target="_blank" rel="noopener" style="background:linear-gradient(135deg,hsl(${hue(r.t)} 50% 42%),hsl(${(hue(r.t)+50)%360} 55% 28%))"><img src="https://coverartarchive.org/release-group/${r.id}/front-250" alt="" loading="lazy"></a><div class="relm"><b>${esc(r.t)}<span class="relty ${r.ty==='EP'?'ep':r.ty==='Single'?'sg':''}">${esc(r.ty)}</span></b><small>${esc(r.artist)}</small>${relLinks(r)}</div><div class="relr"><b>${r.d>=week&&r.d<=today?'<span class="relnew">NEW</span>':''}${fd(r.d)}</b>${fmt(r.plays)} plays of theirs</div></li>`).join('');
