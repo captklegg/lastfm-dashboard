@@ -67,6 +67,7 @@ button.primary{background:var(--teal);border-color:var(--teal);color:var(--onacc
 .stat span{color:var(--mute);font-size:14px}
 .weekline{margin-top:12px;padding-top:10px;border-top:1px solid var(--line);color:var(--mute);font-size:15px}
 .weekline b{font-size:22px;font-weight:800;color:var(--teal);font-variant-numeric:tabular-nums}
+.weekline .lastwk{margin-top:4px}
 .weekline small{display:block;font-size:12px;margin-top:2px;color:var(--mute)}
 .a{grid-column:span 6}.b{grid-column:span 6}.c{grid-column:span 7}.d{grid-column:span 5}
 @media (max-width:860px){.a,.b,.c,.d{grid-column:span 12}}
@@ -466,7 +467,7 @@ body:not([data-layout=classic]) .cols .card.c .recent time{font-size:14px}
   <div class="card" id="todayCard">
     <div class="galhead"><h2>Scrobbles today</h2></div>
     <div class="todayrow" id="todayBody"><span class="todayn" id="todayN">–</span><span class="todaysub" id="todaySub">Loading…</span></div>
-    <div class="weekline"><b id="sWeek">–</b> <span>scrobbles this week</span><small id="sWeekNote"></small></div>
+    <div class="weekline"><div><b id="sWeek">–</b> <span>scrobbles this week</span></div><div class="lastwk"><b id="sLastWeek">–</b> <span>scrobbles last week</span></div><small id="sWeekNote"></small></div>
   </div>
   <div class="card d">
     <details class="acc grp" name="side" open>
@@ -1360,10 +1361,10 @@ function renderRate(){
 // Scrobbles this week: weeks start Friday 00:00 in the Last.fm account's time zone (Auckland unless lfm_week_tz says otherwise)
 let WEEK_TZ='Pacific/Auckland';
 try{WEEK_TZ=localStorage.getItem('lfm_week_tz')||WEEK_TZ;new Intl.DateTimeFormat('en',{timeZone:WEEK_TZ})}catch(e){WEEK_TZ='Pacific/Auckland'}
-function weekStart(){
+function weekStart(ref){
   const f=new Intl.DateTimeFormat('en-GB',{timeZone:WEEK_TZ,year:'numeric',month:'numeric',day:'numeric',weekday:'short',hour:'numeric',minute:'numeric',second:'numeric',hourCycle:'h23'});
   const parts=d=>Object.fromEntries(f.formatToParts(d).map(x=>[x.type,x.value]));
-  const p=parts(new Date()),dow={Sun:0,Mon:1,Tue:2,Wed:3,Thu:4,Fri:5,Sat:6}[p.weekday],back=(dow-5+7)%7;
+  const p=parts(new Date(ref||Date.now())),dow={Sun:0,Mon:1,Tue:2,Wed:3,Thu:4,Fri:5,Sat:6}[p.weekday],back=(dow-5+7)%7;
   const wall=Date.UTC(+p.year,+p.month-1,+p.day-back,0,0,0);
   let t=wall;
   for(let i=0;i<2;i++){const q=parts(new Date(t));t-=Date.UTC(+q.year,+q.month-1,+q.day,+q.hour,+q.minute,+q.second)-wall}
@@ -1372,12 +1373,19 @@ function weekStart(){
 let weekRid=0;
 async function loadWeek(){
   if(!KEY||!$('sWeek'))return;
-  const rid=++weekRid,from=weekStart();
+  const rid=++weekRid,from=weekStart(),prev=weekStart(from*1000-1000),cnt=async q=>+(await api('user.getrecenttracks',{limit:1,extended:0,...q})).recenttracks['@attr'].total||0;
   try{
-    const r=await api('user.getrecenttracks',{limit:1,extended:0,from});
+    const w=await cnt({from});
     if(rid!==weekRid)return;
-    $('sWeek').textContent=fmt(+r.recenttracks['@attr'].total||0);
-    $('sWeekNote').textContent='since Friday 00:00 '+WEEK_TZ.split('/').pop().replace(/_/g,' ')+' time';
+    $('sWeek').textContent=fmt(w);
+    $('sWeekNote').textContent='weeks start Friday 00:00 '+WEEK_TZ.split('/').pop().replace(/_/g,' ')+' time';
+    // last week is finished, so keep its count for a few hours instead of asking every refresh
+    let lw=null;try{lw=JSON.parse(localStorage.getItem('lfm_lastweek')||'null')}catch(e){}
+    if(!lw||lw.s!==prev||Date.now()-lw.at>6*36e5){
+      lw={s:prev,v:await cnt({from:prev,to:from}),at:Date.now()};
+      try{localStorage.setItem('lfm_lastweek',JSON.stringify(lw))}catch(e){}
+    }
+    if(rid===weekRid)$('sLastWeek').textContent=fmt(lw.v);
   }catch(e){}
 }
 async function loadRates(days){
