@@ -68,6 +68,14 @@ button.primary{background:var(--teal);border-color:var(--teal);color:var(--onacc
 .weekline{margin-top:12px;padding-top:10px;border-top:1px solid var(--line);color:var(--mute);font-size:15px}
 .weekline b{font-size:22px;font-weight:800;color:var(--teal);font-variant-numeric:tabular-nums}
 .weekline .lastwk{margin-top:4px}
+.topweeks{margin-top:10px}
+.topweeks summary{cursor:pointer;color:var(--teal);font-size:15px;font-weight:600;padding:6px 0;min-height:32px}
+.topweeks ol{list-style:none;margin:4px 0 0;padding:0}
+.topweeks li{display:flex;align-items:baseline;gap:10px;padding:6px 0;border-top:1px solid var(--line);font-size:15px;color:var(--ink)}
+.topweeks li .rk{width:22px;font-weight:800;color:var(--teal);font-variant-numeric:tabular-nums}
+.topweeks li .wk{flex:1}
+.topweeks li .wn{color:var(--mute);font-variant-numeric:tabular-nums}
+.topweeks li.mute{color:var(--mute);border-top:0}
 .weekline small{display:block;font-size:12px;margin-top:2px;color:var(--mute)}
 .a{grid-column:span 6}.b{grid-column:span 6}.c{grid-column:span 7}.d{grid-column:span 5}
 @media (max-width:860px){.a,.b,.c,.d{grid-column:span 12}}
@@ -467,7 +475,7 @@ body:not([data-layout=classic]) .cols .card.c .recent time{font-size:14px}
   <div class="card" id="todayCard">
     <div class="galhead"><h2>Scrobbles today</h2></div>
     <div class="todayrow" id="todayBody"><span class="todayn" id="todayN">–</span><span class="todaysub" id="todaySub">Loading…</span></div>
-    <div class="weekline"><div><b id="sWeek">–</b> <span>scrobbles this week</span></div><div class="lastwk"><b id="sLastWeek">–</b> <span>scrobbles last week</span></div><small id="sWeekNote"></small></div>
+    <div class="weekline"><div><b id="sWeek">–</b> <span>scrobbles this week</span></div><div class="lastwk"><b id="sLastWeek">–</b> <span>scrobbles last week</span></div><details class="topweeks" id="topWeeksBox"><summary>Top 5 weeks this year</summary><ol id="topWeeks"><li class="mute">Open to load…</li></ol></details><small id="sWeekNote"></small></div>
   </div>
   <div class="card d">
     <details class="acc grp" name="side" open>
@@ -1385,9 +1393,47 @@ async function loadWeek(){
       lw={s:prev,v:await cnt({from:prev,to:from}),at:Date.now()};
       try{localStorage.setItem('lfm_lastweek',JSON.stringify(lw))}catch(e){}
     }
-    if(rid===weekRid)$('sLastWeek').textContent=fmt(lw.v);
+    if(rid===weekRid){$('sLastWeek').textContent=fmt(lw.v);weekNow={w,from};if($('topWeeksBox').open)loadTopWeeks().catch(()=>{})}
   }catch(e){}
 }
+// Top 5 weeks this year (weeks run Friday to Thursday and count if they start this year).
+// Finished weeks come from the saved history; weeks newer than the history are asked from Last.fm once and remembered.
+let weekNow=null,topRid=0;
+function weekList(thisStart){
+  const yr=t=>+new Intl.DateTimeFormat('en',{timeZone:WEEK_TZ,year:'numeric'}).format(new Date(t*1000));
+  const y=yr(thisStart),out=[];let st=thisStart;
+  while(st&&yr(st)===y&&out.length<54){out.push(st);st=weekStart(st*1000-1000)}
+  return out.reverse().map((x,i,a)=>({s:x,e:i+1<a.length?a[i+1]:weekStart(Date.now()+7*864e5)}));
+}
+async function loadTopWeeks(){
+  const ol=$('topWeeks');if(!weekNow){ol.innerHTML='<li class="mute">Loading…</li>';return}
+  const rid=++topRid,{w:thisCount,from:thisStart}=weekNow;
+  let idx=null;try{idx=await loadSheet()}catch(e){}
+  if(!idx||!idx.src){ol.innerHTML='<li class="mute">Load your history (settings menu) to see this.</li>';return}
+  const weeks=weekList(thisStart),h=idx.src,first=weeks[0].s;let mx=0;
+  for(let i=0;i<h.ts.length;i++){const u=h.ts[i];if(u<1016582400)continue;if(u>mx)mx=u;if(u<first)continue;
+    let lo=0,hi=weeks.length-1;while(lo<hi){const m=(lo+hi+1)>>1;if(weeks[m].s<=u)lo=m;else hi=m-1}
+    if(u<weeks[lo].e)weeks[lo].n=(weeks[lo].n||0)+1}
+  let cache={};try{cache=JSON.parse(localStorage.getItem('lfm_weekmax')||'{}')||{}}catch(e){}
+  for(const wk of weeks){
+    if(wk.s===thisStart){wk.n=thisCount;continue}
+    if(wk.e<=mx){wk.n=wk.n||0;continue}
+    const ck=String(wk.s);
+    if(cache[ck]==null){
+      ol.innerHTML='<li class="mute">Loading…</li>';
+      const r=await api('user.getrecenttracks',{limit:1,extended:0,from:wk.s,to:wk.e});
+      cache[ck]=+r.recenttracks['@attr'].total||0;
+      try{localStorage.setItem('lfm_weekmax',JSON.stringify(cache))}catch(e){}
+      if(rid!==topRid)return;
+    }
+    wk.n=cache[ck];
+  }
+  if(rid!==topRid)return;
+  const f=t=>new Date(t*1000).toLocaleDateString([],{timeZone:WEEK_TZ,weekday:'short',day:'numeric',month:'short'});
+  const top=weeks.filter(x=>x.n>0).sort((a,b)=>b.n-a.n||b.s-a.s).slice(0,5);
+  ol.innerHTML=top.map((x,i)=>`<li><span class="rk">${i+1}</span><span class="wk">${esc(f(x.s))}${x.s===thisStart?' <small class="mute">(this week so far)</small>':''}</span><span class="wn">${fmt(x.n)}</span></li>`).join('')||'<li class="mute">No scrobbles yet this year.</li>';
+}
+$('topWeeksBox').addEventListener('toggle',()=>{if($('topWeeksBox').open)loadTopWeeks().catch(()=>{$('topWeeks').innerHTML='<li class="mute">Could not load. Try again later.</li>'})});
 async function loadRates(days){
   const key=USER;
   if(rateCache&&rateCache.user===key&&Date.now()-rateCache.at<600000){rates.y=rateCache.y;rates.m=rateCache.m;renderRate();return}
